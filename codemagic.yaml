@@ -15,10 +15,21 @@ workflows:
         XCODE_WORKSPACE: App.xcworkspace
         XCODE_SCHEME: App
         APP_STORE_APPLE_ID: "6840180657"
-      node: v20
-      xcode: latest
+      # Capacitor 8 exige Node 22+.
+      node: v22
+      # Versão fixa (nada de "latest") para a build ser reproduzível.
+      # Xcode 27 (SDK iOS 27) exige o ciclo de vida UIScene: o app tem SceneDelegate desde a 1.0.2.
+      xcode: "27.2"
       cocoapods: default
     scripts:
+      - name: Checar compatibilidade Xcode x UIScene
+        script: |
+          XCODE_MAJOR=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
+          echo "Xcode: $(xcodebuild -version | head -1)"
+          if [ "$XCODE_MAJOR" -ge 27 ] && ! /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName" ios/App/App/Info.plist >/dev/null 2>&1; then
+            echo "ERRO: Xcode $XCODE_MAJOR sem UIApplicationSceneManifest no Info.plist. O app fecharia ao abrir no iOS 27."
+            exit 1
+          fi
       - name: Instalar dependências npm
         script: |
           npm ci || npm install
@@ -48,13 +59,26 @@ workflows:
             NEXT=${BUILD_NUMBER:-1}
           fi
           agvtool new-version -all "$NEXT"
-          agvtool new-marketing-version "1.0.1"
+          agvtool new-marketing-version "1.0.2"
       - name: Gerar IPA
         script: |
           cd $CM_BUILD_DIR/ios/App
           xcode-project build-ipa \
             --workspace "$XCODE_WORKSPACE" \
             --scheme "$XCODE_SCHEME"
+      - name: Conferir UIScene no app gerado
+        script: |
+          IPA=$(ls $CM_BUILD_DIR/ios/App/build/ios/ipa/*.ipa | head -1)
+          TMP=$(mktemp -d)
+          unzip -q "$IPA" -d "$TMP"
+          PLIST=$(ls -d "$TMP"/Payload/*.app)/Info.plist
+          echo "DTXcode: $(/usr/libexec/PlistBuddy -c 'Print :DTXcode' "$PLIST")  DTSDKName: $(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")"
+          DELEGATE=$(/usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName" "$PLIST" 2>/dev/null || true)
+          echo "UISceneDelegateClassName: ${DELEGATE:-<ausente>}"
+          if [ -z "$DELEGATE" ] || [ "$DELEGATE" = '$(PRODUCT_MODULE_NAME).SceneDelegate' ]; then
+            echo "ERRO: o Info.plist do IPA não tem UIScene configurado. O app fecharia ao abrir no iOS 27."
+            exit 1
+          fi
     artifacts:
       - ios/App/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
