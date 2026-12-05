@@ -14,9 +14,7 @@ workflows:
       vars:
         XCODE_WORKSPACE: App.xcworkspace
         XCODE_SCHEME: App
-        # Preencha depois de criar o app no App Store Connect
-        # (App → Informações gerais → Apple ID numérico):
-        APP_STORE_APPLE_ID: "0000000000"
+        APP_STORE_APPLE_ID: "6840180657"
       node: v20
       xcode: latest
       cocoapods: default
@@ -46,7 +44,7 @@ workflows:
             NEXT=${BUILD_NUMBER:-1}
           fi
           agvtool new-version -all "$NEXT"
-          agvtool new-marketing-version "1.0.0"
+          agvtool new-marketing-version "1.0.1"
       - name: Gerar IPA
         script: |
           cd $CM_BUILD_DIR/ios/App
